@@ -1,0 +1,99 @@
+{
+  "name": "Earn Daily - Withdrawal Request Webhook",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "withdrawal-request",
+        "options": {}
+      },
+      "id": "webhook-withdrawal",
+      "name": "Withdrawal Requested (from website)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300],
+      "webhookId": "withdrawal-request"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            { "leftValue": "={{$json.body.coins_redeemed}}", "rightValue": 0, "operator": { "type": "number", "operation": "gt" } },
+            { "leftValue": "={{$json.body.request_id}}", "rightValue": "", "operator": { "type": "string", "operation": "notEmpty" } }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-valid",
+      "name": "Validate Payload",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_URL}}/api/agents/finance/process-withdrawal",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "spreadsheet_id", "value": "={{$env.FINANCE_SPREADSHEET_ID}}" },
+            { "name": "request_id", "value": "={{$json.body.request_id}}" },
+            { "name": "user_id", "value": "={{$json.body.user_id}}" },
+            { "name": "user_name", "value": "={{$json.body.user_name}}" },
+            { "name": "user_email", "value": "={{$json.body.user_email}}" },
+            { "name": "coins_redeemed", "value": "={{$json.body.coins_redeemed}}" },
+            { "name": "method", "value": "={{$json.body.method}}" },
+            { "name": "n8n_email_webhook_url", "value": "={{$env.N8N_WEBHOOK_BASE}}/webhook/send-invoice-email" }
+          ]
+        },
+        "options": { "timeout": 90000 }
+      },
+      "id": "http-finance",
+      "name": "Trigger Finance Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 220],
+      "credentials": {
+        "httpHeaderAuth": { "id": "earn-daily-backend-auth", "name": "Earn Daily Backend Bearer" }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"status\": \"processed\", \"request_id\": $json.request_id, \"pkr_amount\": $json.pkr_amount } }}"
+      },
+      "id": "respond-success",
+      "name": "Respond Success",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.2,
+      "position": [920, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseCode": 400,
+        "responseBody": "={{ { \"status\": \"rejected\", \"reason\": \"invalid payload: request_id and positive coins_redeemed are required\" } }}"
+      },
+      "id": "respond-invalid",
+      "name": "Respond Invalid",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.2,
+      "position": [680, 400]
+    }
+  ],
+  "connections": {
+    "Withdrawal Requested (from website)": { "main": [[{ "node": "Validate Payload", "type": "main", "index": 0 }]] },
+    "Validate Payload": {
+      "main": [
+        [{ "node": "Trigger Finance Agent", "type": "main", "index": 0 }],
+        [{ "node": "Respond Invalid", "type": "main", "index": 0 }]
+      ]
+    },
+    "Trigger Finance Agent": { "main": [[{ "node": "Respond Success", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

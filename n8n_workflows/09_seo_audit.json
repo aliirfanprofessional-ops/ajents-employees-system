@@ -1,0 +1,37 @@
+{
+  "name": "Earn Daily - Weekly SEO Health Audit",
+  "notes": "Runs weekly: checks recently published posts for thin content (<300 words), missing meta description, no internal links, missing image alt text. Advisory only -- logs issues to the dashboard's agent history for a human to review. Does NOT auto-edit live content (unreviewed automatic rewrites of a live site is a risk in itself).",
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [{ "field": "weeks", "weeksInterval": 1 }] } },
+      "id": "trigger-weekly",
+      "name": "Once Weekly",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_URL}}/api/agents/seo-audit/run",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [{ "name": "cms_base_url", "value": "={{$env.CMS_BASE_URL}}" }]
+        },
+        "options": { "timeout": 60000 }
+      },
+      "id": "run-seo-audit",
+      "name": "Run SEO Health Audit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 300],
+      "credentials": { "httpHeaderAuth": { "id": "backend-auth", "name": "Earn Daily Backend Bearer" } }
+    }
+  ],
+  "connections": {
+    "Once Weekly": { "main": [[{ "node": "Run SEO Health Audit", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

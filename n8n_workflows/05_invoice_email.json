@@ -1,0 +1,73 @@
+{
+  "name": "Earn Daily - Invoice Email Sender",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "send-invoice-email",
+        "options": {}
+      },
+      "id": "webhook-invoice",
+      "name": "Invoice Ready (from Finance Agent)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300],
+      "webhookId": "send-invoice-email"
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{$json.body.invoice_path}}",
+        "options": {}
+      },
+      "id": "read-invoice",
+      "name": "Read Invoice PDF",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [440, 220]
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{$json.body.voice_path}}",
+        "options": {}
+      },
+      "id": "read-voice",
+      "name": "Read Voice Confirmation",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [440, 380]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{$env.OUTREACH_FROM_EMAIL}}",
+        "toEmail": "={{$('Invoice Ready (from Finance Agent)').item.json.body.to}}",
+        "subject": "={{$('Invoice Ready (from Finance Agent)').item.json.body.subject}}",
+        "emailFormat": "text",
+        "text": "=Your Earn Daily withdrawal has been processed. Amount: PKR {{$('Invoice Ready (from Finance Agent)').item.json.body.pkr_amount}} via {{$('Invoice Ready (from Finance Agent)').item.json.body.method}}. Your invoice and audio confirmation are attached.",
+        "options": {
+          "attachments": "data,data2"
+        }
+      },
+      "id": "send-invoice-email",
+      "name": "Send Invoice + Voice Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [700, 300],
+      "credentials": {
+        "smtp": { "id": "earn-daily-smtp", "name": "Earn Daily SMTP" }
+      }
+    }
+  ],
+  "connections": {
+    "Invoice Ready (from Finance Agent)": {
+      "main": [
+        [
+          { "node": "Read Invoice PDF", "type": "main", "index": 0 },
+          { "node": "Read Voice Confirmation", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Read Invoice PDF": { "main": [[{ "node": "Send Invoice + Voice Email", "type": "main", "index": 0 }]] },
+    "Read Voice Confirmation": { "main": [[{ "node": "Send Invoice + Voice Email", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

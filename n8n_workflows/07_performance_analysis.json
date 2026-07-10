@@ -1,0 +1,76 @@
+{
+  "name": "Earn Daily - Social Performance Analysis",
+  "notes": "Runs daily: pulls THIS account's own recent Instagram post history + engagement from the Graph API, then asks the backend to compute a data-driven best-posting-hour and top-performing hashtags. There is no free/official 'platform-wide trending' API for Instagram/Facebook -- this uses real historical performance from your own account instead, which is what's actually available and reliable.",
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [{ "field": "days", "daysInterval": 1 }] } },
+      "id": "trigger-daily",
+      "name": "Once Daily",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://graph.facebook.com/v19.0/{{$env.INSTAGRAM_ACCOUNT_ID}}/media",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "fields", "value": "id,timestamp,caption,like_count,comments_count" },
+            { "name": "limit", "value": "30" }
+          ]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "fetch-ig-insights",
+      "name": "Fetch Instagram Recent Posts + Insights",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 300],
+      "credentials": { "httpHeaderAuth": { "id": "instagram-auth", "name": "Instagram Graph Bearer" } }
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const posts = ($input.first().json.data || []).map(p => {\n  const hashtags = (p.caption || '').match(/#\\w+/g) || [];\n  const engagement = (p.like_count || 0) + (p.comments_count || 0) * 3;\n  return { timestamp: p.timestamp, hashtags: hashtags.map(h => h.slice(1)), engagement };\n});\nreturn [{ json: { platform: 'instagram', posts, niche_keywords: 'coin earning tasks Pakistan' } }];"
+      },
+      "id": "shape-posts",
+      "name": "Shape Posts For Analysis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_URL}}/api/agents/social/analyze-performance",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "platform", "value": "={{$json.platform}}" },
+            { "name": "posts", "value": "={{$json.posts}}" },
+            { "name": "niche_keywords", "value": "={{$json.niche_keywords}}" }
+          ]
+        },
+        "options": { "timeout": 60000 }
+      },
+      "id": "analyze-performance",
+      "name": "Analyze Performance (Backend)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [920, 300],
+      "credentials": { "httpHeaderAuth": { "id": "backend-auth", "name": "Earn Daily Backend Bearer" } }
+    }
+  ],
+  "connections": {
+    "Once Daily": { "main": [[{ "node": "Fetch Instagram Recent Posts + Insights", "type": "main", "index": 0 }]] },
+    "Fetch Instagram Recent Posts + Insights": { "main": [[{ "node": "Shape Posts For Analysis", "type": "main", "index": 0 }]] },
+    "Shape Posts For Analysis": { "main": [[{ "node": "Analyze Performance (Backend)", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

@@ -1,0 +1,82 @@
+{
+  "name": "Earn Daily - WhatsApp Status Report",
+  "notes": "Message your own WhatsApp Business number with 'report'/'status'/'update' to get a summary of what every agent did in the last 24 hours -- no laptop or dashboard needed. Uses the OFFICIAL Meta WhatsApp Business Cloud API (different from the unofficial WhatsApp Channel posting integration) -- replies to you are free 'service conversation' messages since you messaged first. Restricted server-side to ADMIN_WHATSAPP_NUMBER; anyone else messaging this number is silently ignored so agent activity/cost data never leaks.",
+  "nodes": [
+    {
+      "parameters": { "httpMethod": "POST", "path": "whatsapp-report", "options": {} },
+      "id": "webhook-whatsapp",
+      "name": "WhatsApp Business Message",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300],
+      "webhookId": "whatsapp-report"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_URL}}/api/agents/report/whatsapp-query",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "message_text", "value": "={{$json.body.entry[0].changes[0].value.messages[0].text.body}}" },
+            { "name": "from_number", "value": "={{$json.body.entry[0].changes[0].value.messages[0].from}}" }
+          ]
+        },
+        "onError": "continueRegularOutput"
+      },
+      "id": "generate-report",
+      "name": "Generate Report Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 300],
+      "credentials": { "httpHeaderAuth": { "id": "backend-auth", "name": "Earn Daily Backend Bearer" } },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [{ "leftValue": "={{$json.skip}}", "rightValue": true, "operator": { "type": "boolean", "operation": "notEqual" } }],
+          "combinator": "and"
+        }
+      },
+      "id": "if-should-reply",
+      "name": "Should Reply?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v19.0/{{$env.WHATSAPP_BUSINESS_PHONE_NUMBER_ID}}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "messaging_product", "value": "whatsapp" },
+            { "name": "to", "value": "={{$('WhatsApp Business Message').item.json.body.entry[0].changes[0].value.messages[0].from}}" },
+            { "name": "text", "value": "={{ { \"body\": $json.reply_text } }}" }
+          ]
+        },
+        "onError": "continueRegularOutput"
+      },
+      "id": "send-whatsapp-reply",
+      "name": "Send WhatsApp Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [920, 300],
+      "credentials": { "httpHeaderAuth": { "id": "whatsapp-cloud-auth", "name": "WhatsApp Business Cloud Bearer" } },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "WhatsApp Business Message": { "main": [[{ "node": "Generate Report Reply", "type": "main", "index": 0 }]] },
+    "Generate Report Reply": { "main": [[{ "node": "Should Reply?", "type": "main", "index": 0 }]] },
+    "Should Reply?": { "main": [[{ "node": "Send WhatsApp Reply", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

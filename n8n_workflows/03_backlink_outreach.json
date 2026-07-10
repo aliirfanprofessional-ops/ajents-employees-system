@@ -1,0 +1,65 @@
+{
+  "name": "Earn Daily - Backlink Outreach Sender",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "backlink-outreach",
+        "options": {}
+      },
+      "id": "webhook-outreach",
+      "name": "Drafts Received (from Backlink Agent)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300],
+      "webhookId": "backlink-outreach"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "body.drafts",
+        "options": {}
+      },
+      "id": "split-drafts",
+      "name": "Split Out Drafts",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "amount": 30,
+        "unit": "seconds"
+      },
+      "id": "wait-throttle",
+      "name": "Throttle Between Sends",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{$env.OUTREACH_FROM_EMAIL}}",
+        "toEmail": "={{$json.prospect_url ? $env.OUTREACH_FALLBACK_INBOX : ''}}",
+        "subject": "={{$json.subject}}",
+        "emailFormat": "text",
+        "text": "={{$json.body}}",
+        "options": {}
+      },
+      "id": "send-email",
+      "name": "Send Outreach Email (review inbox)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [920, 300],
+      "credentials": {
+        "smtp": { "id": "earn-daily-smtp", "name": "Earn Daily SMTP" }
+      },
+      "notes": "By default drafts route to a human review inbox (OUTREACH_FALLBACK_INBOX) rather than the prospect directly. Flip toEmail to a real prospect lookup once you've validated the draft quality."
+    }
+  ],
+  "connections": {
+    "Drafts Received (from Backlink Agent)": { "main": [[{ "node": "Split Out Drafts", "type": "main", "index": 0 }]] },
+    "Split Out Drafts": { "main": [[{ "node": "Throttle Between Sends", "type": "main", "index": 0 }]] },
+    "Throttle Between Sends": { "main": [[{ "node": "Send Outreach Email (review inbox)", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

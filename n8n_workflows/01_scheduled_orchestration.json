@@ -1,0 +1,111 @@
+{
+  "name": "Earn Daily - Scheduled Agent Orchestration",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "hours", "hoursInterval": 6 }
+          ]
+        }
+      },
+      "id": "schedule-trigger-1",
+      "name": "Every 6 Hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_URL}}/api/agents/research/run",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": { "timeout": 120000 }
+      },
+      "id": "http-research",
+      "name": "Trigger Research Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 200],
+      "credentials": {
+        "httpHeaderAuth": { "id": "earn-daily-backend-auth", "name": "Earn Daily Backend Bearer" }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_URL}}/api/agents/content/run",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "topic", "value": "={{$json.strategy.split('\\n')[0] || 'Earn Daily weekly earning tips'}}" },
+            { "name": "cms_base_url", "value": "={{$env.CMS_BASE_URL}}" },
+            { "name": "auto_publish", "value": "false" }
+          ]
+        },
+        "options": { "timeout": 180000 }
+      },
+      "id": "http-content",
+      "name": "Trigger Content Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [700, 200],
+      "credentials": {
+        "httpHeaderAuth": { "id": "earn-daily-backend-auth", "name": "Earn Daily Backend Bearer" }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "leftValue": "={{$json.publish_result}}",
+              "rightValue": "",
+              "operator": { "type": "object", "operation": "notEmpty" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-published",
+      "name": "If Article Published",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [940, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_URL}}/api/agents/social/run",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "article_title", "value": "={{$json.article.title}}" },
+            { "name": "article_url", "value": "={{$json.publish_result.link}}" },
+            { "name": "article_summary", "value": "={{$json.article.meta_description}}" },
+            { "name": "n8n_scheduler_webhook_url", "value": "={{$env.N8N_WEBHOOK_BASE}}/webhook/social-scheduler" }
+          ]
+        },
+        "options": { "timeout": 60000 }
+      },
+      "id": "http-social",
+      "name": "Trigger Social Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1180, 140]
+    }
+  ],
+  "connections": {
+    "Every 6 Hours": { "main": [[{ "node": "Trigger Research Agent", "type": "main", "index": 0 }]] },
+    "Trigger Research Agent": { "main": [[{ "node": "Trigger Content Agent", "type": "main", "index": 0 }]] },
+    "Trigger Content Agent": { "main": [[{ "node": "If Article Published", "type": "main", "index": 0 }]] },
+    "If Article Published": { "main": [[{ "node": "Trigger Social Agent", "type": "main", "index": 0 }], []] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

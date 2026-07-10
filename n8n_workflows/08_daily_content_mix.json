@@ -1,0 +1,73 @@
+{
+  "name": "Earn Daily - Daily Content Mix (Trend/Motivational/Product)",
+  "notes": "Runs once daily: asks the Trend Agent for real trending topics (Google Trends RSS + Reddit JSON, both free/no-key), brand-safety filters them (excludes politics/religion/violence/tragedy/divisive topics), decides the content mix (roughly 20% motivational, 25% trend, rest product), and hands it to the Social Agent to write + post. This is what keeps the account from only ever posting 'buy our product'.",
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [{ "field": "days", "daysInterval": 1 }] } },
+      "id": "trigger-daily-mix",
+      "name": "Once Daily (Content Mix)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_URL}}/api/agents/trends/run",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": { "timeout": 60000 }
+      },
+      "id": "run-trend-research",
+      "name": "Run Trend Research",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 300],
+      "credentials": { "httpHeaderAuth": { "id": "backend-auth", "name": "Earn Daily Backend Bearer" } }
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const plan = $input.first().json.content_plan;\nconst base = {\n  content_type: plan.content_type,\n  topic: plan.topic || null,\n  angle: plan.angle || null,\n  n8n_scheduler_webhook_url: `${$env.N8N_WEBHOOK_BASE}/webhook/social-scheduler`,\n};\nif (plan.content_type === 'product') {\n  base.article_title = 'Earn Daily';\n  base.article_url = $env.WEBSITE_URL;\n  base.article_summary = $env.WEBSITE_TAGLINE;\n} else {\n  base.article_title = '';\n  base.article_url = $env.WEBSITE_URL;\n  base.article_summary = '';\n}\nreturn [{ json: base }];"
+      },
+      "id": "shape-social-request",
+      "name": "Shape Social Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_URL}}/api/agents/social/run",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "content_type", "value": "={{$json.content_type}}" },
+            { "name": "topic", "value": "={{$json.topic}}" },
+            { "name": "angle", "value": "={{$json.angle}}" },
+            { "name": "article_title", "value": "={{$json.article_title}}" },
+            { "name": "article_url", "value": "={{$json.article_url}}" },
+            { "name": "article_summary", "value": "={{$json.article_summary}}" },
+            { "name": "n8n_scheduler_webhook_url", "value": "={{$json.n8n_scheduler_webhook_url}}" }
+          ]
+        },
+        "options": { "timeout": 120000 }
+      },
+      "id": "run-social-agent",
+      "name": "Run Social Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [920, 300],
+      "credentials": { "httpHeaderAuth": { "id": "backend-auth", "name": "Earn Daily Backend Bearer" } }
+    }
+  ],
+  "connections": {
+    "Once Daily (Content Mix)": { "main": [[{ "node": "Run Trend Research", "type": "main", "index": 0 }]] },
+    "Run Trend Research": { "main": [[{ "node": "Shape Social Request", "type": "main", "index": 0 }]] },
+    "Shape Social Request": { "main": [[{ "node": "Run Social Agent", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

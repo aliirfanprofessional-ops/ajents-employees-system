@@ -1,0 +1,79 @@
+version: "3.9"
+
+# Earn Daily — Multi-Agent AI Employee Ecosystem
+# One-click deploy: copy .env.example to .env, fill in the non-secret
+# infrastructure values (secrets/API keys are entered later via the
+# dashboard's Credentials page — never placed in this file).
+#
+#   cp .env.example .env
+#   docker compose up -d --build
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: earn-daily-backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - DATABASE_URL=sqlite:////data/vault.db
+    volumes:
+      - backend_data:/data
+    ports:
+      - "8000:8000"
+    networks:
+      - earn-daily-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${PUBLIC_BACKEND_URL:-http://localhost:8000}
+    container_name: earn-daily-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    networks:
+      - earn-daily-net
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    container_name: earn-daily-n8n
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - N8N_HOST=${N8N_HOST:-localhost}
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=${N8N_PROTOCOL:-http}
+      - WEBHOOK_URL=${N8N_WEBHOOK_BASE:-http://localhost:5678}
+      - GENERIC_TIMEZONE=${TIMEZONE:-Asia/Karachi}
+      - N8N_BASIC_AUTH_ACTIVE=true
+      - N8N_BASIC_AUTH_USER=${N8N_BASIC_AUTH_USER:-admin}
+      - N8N_BASIC_AUTH_PASSWORD=${N8N_BASIC_AUTH_PASSWORD}
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - backend_data:/data   # shared with backend for invoice/voice file handoff
+      - ./n8n_workflows:/workflows:ro
+    ports:
+      - "5678:5678"
+    depends_on:
+      - backend
+    networks:
+      - earn-daily-net
+
+networks:
+  earn-daily-net:
+    driver: bridge
+
+volumes:
+  backend_data:
+  n8n_data:

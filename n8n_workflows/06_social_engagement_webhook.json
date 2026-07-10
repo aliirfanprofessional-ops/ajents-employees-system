@@ -1,0 +1,159 @@
+{
+  "name": "Earn Daily - Comment & DM Auto-Reply",
+  "notes": "Receives Meta webhook events (comments + DMs) for Instagram/Facebook, generates a reply via the backend LLM (which auto-skips spam), and posts the reply back via Graph API. Requires: (1) Meta App webhook subscribed to 'comments' and 'messages' fields on the connected Page, pointed at this workflow's webhook URL; (2) a one-time GET verification handshake configured in n8n's webhook node settings (Meta sends hub.challenge on setup).",
+  "nodes": [
+    {
+      "parameters": { "httpMethod": "POST", "path": "social-engagement", "options": {} },
+      "id": "webhook-engagement",
+      "name": "Meta Engagement Event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300],
+      "webhookId": "social-engagement"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [{ "leftValue": "={{$json.body.entry[0].changes[0].field}}", "rightValue": "comments", "operator": { "type": "string", "operation": "equals" } }],
+          "combinator": "and"
+        }
+      },
+      "id": "if-is-comment",
+      "name": "Is Comment Event",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_URL}}/api/agents/social/reply-comment",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "comment_text", "value": "={{$json.body.entry[0].changes[0].value.text}}" },
+            { "name": "post_caption", "value": "={{$json.body.entry[0].changes[0].value.post_caption}}" },
+            { "name": "platform", "value": "instagram" }
+          ]
+        },
+        "onError": "continueRegularOutput"
+      },
+      "id": "gen-comment-reply",
+      "name": "Generate Comment Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 220],
+      "credentials": { "httpHeaderAuth": { "id": "backend-auth", "name": "Earn Daily Backend Bearer" } },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [{ "leftValue": "={{$json.skip}}", "rightValue": true, "operator": { "type": "boolean", "operation": "notEqual" } }],
+          "combinator": "and"
+        }
+      },
+      "id": "if-skip-comment",
+      "name": "Skip Spam Comment?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [920, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v19.0/{{$('Meta Engagement Event').item.json.body.entry[0].changes[0].value.comment_id}}/replies",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": { "parameters": [{ "name": "message", "value": "={{$json.reply_text}}" }] },
+        "onError": "continueRegularOutput"
+      },
+      "id": "post-comment-reply",
+      "name": "Post Comment Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1160, 220],
+      "credentials": { "httpHeaderAuth": { "id": "instagram-auth", "name": "Instagram Graph Bearer" } },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_URL}}/api/agents/social/reply-dm",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "message_text", "value": "={{$json.body.entry[0].messaging[0].message.text}}" },
+            { "name": "platform", "value": "instagram" }
+          ]
+        },
+        "onError": "continueRegularOutput"
+      },
+      "id": "gen-dm-reply",
+      "name": "Generate DM Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 420],
+      "credentials": { "httpHeaderAuth": { "id": "backend-auth", "name": "Earn Daily Backend Bearer" } },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [{ "leftValue": "={{$json.skip}}", "rightValue": true, "operator": { "type": "boolean", "operation": "notEqual" } }],
+          "combinator": "and"
+        }
+      },
+      "id": "if-skip-dm",
+      "name": "Skip Spam DM?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [920, 420]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v19.0/{{$env.INSTAGRAM_ACCOUNT_ID}}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "recipient", "value": "={{ { \"id\": $('Meta Engagement Event').item.json.body.entry[0].messaging[0].sender.id } }}" },
+            { "name": "message", "value": "={{ { \"text\": $json.reply_text } }}" }
+          ]
+        },
+        "onError": "continueRegularOutput"
+      },
+      "id": "post-dm-reply",
+      "name": "Post DM Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1160, 420],
+      "credentials": { "httpHeaderAuth": { "id": "instagram-auth", "name": "Instagram Graph Bearer" } },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Meta Engagement Event": { "main": [[{ "node": "Is Comment Event", "type": "main", "index": 0 }]] },
+    "Is Comment Event": {
+      "main": [
+        [{ "node": "Generate Comment Reply", "type": "main", "index": 0 }],
+        [{ "node": "Generate DM Reply", "type": "main", "index": 0 }]
+      ]
+    },
+    "Generate Comment Reply": { "main": [[{ "node": "Skip Spam Comment?", "type": "main", "index": 0 }]] },
+    "Skip Spam Comment?": { "main": [[{ "node": "Post Comment Reply", "type": "main", "index": 0 }]] },
+    "Generate DM Reply": { "main": [[{ "node": "Skip Spam DM?", "type": "main", "index": 0 }]] },
+    "Skip Spam DM?": { "main": [[{ "node": "Post DM Reply", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}
